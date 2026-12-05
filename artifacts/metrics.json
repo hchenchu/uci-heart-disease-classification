@@ -1,0 +1,123 @@
+{
+  "deployed": "logistic_regression|real_only",
+  "target_recall": 0.9,
+  "n_train": 736,
+  "n_test": 184,
+  "note": "Test metrics come from models fit on the training split only; the deployed model is refit on all real records.",
+  "results": {
+    "logistic_regression|real_only": {
+      "model": "logistic_regression",
+      "training": "real_only",
+      "cv_pr_auc": 0.862,
+      "threshold": 0.3424,
+      "test": {
+        "threshold": 0.3424,
+        "recall": 0.941,
+        "specificity": 0.659,
+        "precision": 0.774,
+        "f1": 0.85,
+        "roc_auc": 0.923,
+        "pr_auc": 0.944,
+        "tn": 54,
+        "fp": 28,
+        "fn": 6,
+        "tp": 96
+      }
+    },
+    "logistic_regression|augmented": {
+      "model": "logistic_regression",
+      "training": "augmented",
+      "cv_pr_auc": 0.861,
+      "threshold": 0.3362,
+      "test": {
+        "threshold": 0.3362,
+        "recall": 0.941,
+        "specificity": 0.659,
+        "precision": 0.774,
+        "f1": 0.85,
+        "roc_auc": 0.923,
+        "pr_auc": 0.945,
+        "tn": 54,
+        "fp": 28,
+        "fn": 6,
+        "tp": 96
+      }
+    },
+    "random_forest|real_only": {
+      "model": "random_forest",
+      "training": "real_only",
+      "cv_pr_auc": 0.848,
+      "threshold": 0.4216,
+      "test": {
+        "threshold": 0.4216,
+        "recall": 0.941,
+        "specificity": 0.671,
+        "precision": 0.78,
+        "f1": 0.853,
+        "roc_auc": 0.914,
+        "pr_auc": 0.928,
+        "tn": 55,
+        "fp": 27,
+        "fn": 6,
+        "tp": 96
+      }
+    },
+    "random_forest|augmented": {
+      "model": "random_forest",
+      "training": "augmented",
+      "cv_pr_auc": 0.846,
+      "threshold": 0.3859,
+      "test": {
+        "threshold": 0.3859,
+        "recall": 0.941,
+        "specificity": 0.707,
+        "precision": 0.8,
+        "f1": 0.865,
+        "roc_auc": 0.904,
+        "pr_auc": 0.91,
+        "tn": 58,
+        "fp": 24,
+        "fn": 6,
+        "tp": 96
+      }
+    },
+    "xgboost|real_only": {
+      "model": "xgboost",
+      "training": "real_only",
+      "cv_pr_auc": 0.85,
+      "threshold": 0.3448,
+      "test": {
+        "threshold": 0.3448,
+        "recall": 0.931,
+        "specificity": 0.659,
+        "precision": 0.772,
+        "f1": 0.844,
+        "roc_auc": 0.909,
+        "pr_auc": 0.924,
+        "tn": 54,
+        "fp": 28,
+        "fn": 7,
+        "tp": 95
+      }
+    },
+    "xgboost|augmented": {
+      "model": "xgboost",
+      "training": "augmented",
+      "cv_pr_auc": 0.845,
+      "threshold": 0.333,
+      "test": {
+        "threshold": 0.333,
+        "recall": 0.931,
+        "specificity": 0.634,
+        "precision": 0.76,
+        "f1": 0.837,
+        "roc_auc": 0.912,
+        "pr_auc": 0.933,
+        "tn": 52,
+        "fp": 30,
+        "fn": 7,
+        "tp": 95
+      }
+    }
+  }
+}

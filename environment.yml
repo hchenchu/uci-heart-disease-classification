@@ -1,0 +1,14 @@
+name: uci_heart_disease_env
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - numpy>=1.24
+  - pandas>=2.0
+  - scikit-learn>=1.3
+  - xgboost>=2.0
+  - llvm-openmp
+  - joblib>=1.3
+  - pytest
+  - streamlit>=1.35

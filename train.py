@@ -1,0 +1,172 @@
+"""Train, compare real-only vs augmented training, and save the app artifacts.
+
+Usage:  python train.py [--csv path/to/combined.csv]
+"""
+import argparse
+import json
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (average_precision_score, confusion_matrix,
+                             f1_score, precision_score, recall_score, roc_auc_score)
+from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+import heart_core as hc
+
+try:
+    from xgboost import XGBClassifier
+except ImportError:  # xgboost is optional locally
+    XGBClassifier = None
+
+SEED = 42
+N_AUGMENTED = 10_000
+TARGET_RECALL = 0.90
+
+
+def make_pipeline(name: str) -> Pipeline:
+    pre = ColumnTransformer([
+        ("num", Pipeline([("imp", SimpleImputer(strategy="median")),
+                          ("sc", StandardScaler())]), hc.NUMERIC),
+        ("cat", Pipeline([("imp", SimpleImputer(strategy="most_frequent")),
+                          ("oh", OneHotEncoder(handle_unknown="ignore"))]), hc.CATEGORICAL),
+    ])
+    if name == "logistic_regression":
+        clf = LogisticRegression(max_iter=2000, class_weight="balanced")
+    elif name == "random_forest":
+        clf = RandomForestClassifier(n_estimators=300, min_samples_leaf=3,
+                                     class_weight="balanced_subsample",
+                                     n_jobs=-1, random_state=SEED)
+    elif name == "xgboost":
+        clf = XGBClassifier(n_estimators=300, max_depth=3, learning_rate=0.05,
+                            subsample=0.8, colsample_bytree=0.8,
+                            eval_metric="logloss", random_state=SEED)
+    else:
+        raise ValueError(name)
+    return Pipeline([("pre", pre), ("clf", clf)])
+
+
+def fit(name, train_df, augmented):
+    data = hc.augment(train_df, N_AUGMENTED, SEED) if augmented else train_df
+    pipe = make_pipeline(name)
+    pipe.fit(data[hc.FEATURES], data["target"])
+    return pipe
+
+
+def oof_scores(name, train_df, augmented):
+    """Out-of-fold scores on REAL training rows; augmentation happens inside each fold."""
+    scores = np.zeros(len(train_df))
+    skf = StratifiedKFold(5, shuffle=True, random_state=SEED)
+    for tr, va in skf.split(train_df, train_df["num"]):
+        pipe = fit(name, train_df.iloc[tr].reset_index(drop=True), augmented)
+        scores[va] = pipe.predict_proba(train_df.iloc[va][hc.FEATURES])[:, 1]
+    return scores
+
+
+def threshold_for_recall(y, scores, target=TARGET_RECALL):
+    """Highest threshold that still reaches the target recall on out-of-fold scores."""
+    for t in np.unique(np.round(scores, 4))[::-1]:
+        if recall_score(y, scores >= t) >= target:
+            return float(t)
+    return 0.0
+
+
+def metrics_at(y, scores, t):
+    pred = scores >= t
+    tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
+    return {
+        "threshold": round(float(t), 4),
+        "recall": round(float(recall_score(y, pred)), 3),
+        "specificity": round(float(tn / (tn + fp)), 3),
+        "precision": round(float(precision_score(y, pred, zero_division=0)), 3),
+        "f1": round(float(f1_score(y, pred)), 3),
+        "roc_auc": round(float(roc_auc_score(y, scores)), 3),
+        "pr_auc": round(float(average_precision_score(y, scores)), 3),
+        "tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp),
+    }
+
+
+def make_sample(test: pd.DataFrame) -> pd.DataFrame:
+    """Demo batch file: real held-out rows plus a few deliberately problematic records."""
+    keep = hc.FEATURES + ["target"]
+    complete = test.dropna(subset=hc.FEATURES)
+    incomplete = test[test[hc.FEATURES].isna().any(axis=1)]
+    parts = [complete.sample(min(36, len(complete)), random_state=SEED)[keep],
+             incomplete.head(2)[keep]]
+    base = complete.iloc[0][keep].copy()
+    for change in ({"chol": 0.0}, {"age": 22.0}, {"age": 150.0}):
+        row = base.copy()
+        row["target"] = np.nan
+        for k, v in change.items():
+            row[k] = v
+        parts.append(row.to_frame().T)
+    sample = pd.concat(parts, ignore_index=True).rename(columns={"target": "actual_disease"})
+    sample.insert(0, "patient_id", [f"P{i:03d}" for i in range(1, len(sample) + 1)])
+    return sample
+
+
+def main(csv=None):
+    df = hc.clean(hc.load_uci(csv))
+    train, test = train_test_split(df, test_size=0.2, random_state=SEED,
+                                   stratify=df["num"])
+    train, test = train.reset_index(drop=True), test.reset_index(drop=True)
+
+    names = ["logistic_regression", "random_forest"]
+    if XGBClassifier is not None:
+        names.append("xgboost")
+
+    results, store = {}, {}
+    for name in names:
+        for augmented in (False, True):
+            key = f"{name}|{'augmented' if augmented else 'real_only'}"
+            oof = oof_scores(name, train, augmented)
+            t = threshold_for_recall(train["target"], oof)
+            pipe = fit(name, train, augmented)
+            test_scores = pipe.predict_proba(test[hc.FEATURES])[:, 1]
+            store[key] = test_scores
+            results[key] = {
+                "model": name, "training": "augmented" if augmented else "real_only",
+                "cv_pr_auc": round(float(average_precision_score(train["target"], oof)), 3),
+                "threshold": t,
+                "test": metrics_at(test["target"], test_scores, t),
+            }
+            print(key, results[key]["cv_pr_auc"], results[key]["test"]["recall"])
+
+    # Deployed configuration is chosen with training-set CV only, never the test set.
+    best = max(results, key=lambda k: results[k]["cv_pr_auc"])
+    name, aug = results[best]["model"], results[best]["training"] == "augmented"
+
+    # Final model: refit on ALL real records; the threshold comes from the CV step.
+    full = df.reset_index(drop=True)
+    final = fit(name, full, aug)
+    hc.ARTIFACT_DIR.mkdir(exist_ok=True)
+    bg = final.named_steps["pre"].transform(full[hc.FEATURES])
+    bg = np.asarray(bg.toarray() if hasattr(bg, "toarray") else bg).mean(axis=0)
+    joblib.dump({"pipeline": final, "threshold": results[best]["threshold"],
+                 "name": name, "augmented": aug, "features": hc.FEATURES,
+                 "background": bg.tolist()},
+                hc.ARTIFACT_DIR / "model.joblib")
+    # Scores from the train-split model on the real held-out test set (operating-point explorer).
+    pd.DataFrame({"y": test["target"].to_numpy(), "score": store[best]}).to_csv(
+        hc.ARTIFACT_DIR / "test_scores.csv", index=False)
+    make_sample(test).to_csv(hc.ARTIFACT_DIR / "sample_patients.csv", index=False)
+    (hc.ARTIFACT_DIR / "stats.json").write_text(json.dumps(hc.build_stats(df)))
+    (hc.ARTIFACT_DIR / "metrics.json").write_text(json.dumps({
+        "deployed": best, "target_recall": TARGET_RECALL,
+        "n_train": len(train), "n_test": len(test),
+        "note": "Test metrics come from models fit on the training split only; "
+                "the deployed model is refit on all real records.",
+        "results": results}, indent=2))
+    print("deployed:", best)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--csv", default=None)
+    main(ap.parse_args().csv)
