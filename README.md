@@ -110,7 +110,7 @@ cd uci-heart-disease-classification
 
 **2. Create the environment**
 
-Create `environment.yml` in the repo root (skip if it already exists):
+Create `environment.local.yml` in the repo root (skip if it already exists):
 ```yaml
 name: uci_heart_disease_env
 channels:
@@ -129,7 +129,7 @@ dependencies:
 ```
 Then:
 ```bash
-mamba env create -f environment.yml
+mamba env create -f environment.local.yml
 mamba activate uci_heart_disease_env
 export PYTHONNOTUSERSITE=1
 ```
@@ -180,7 +180,7 @@ python -m pytest tests
 1. Make sure `data/uci_heart_combined.csv` is committed. The saved model file is ignored and rebuilt on first launch, which avoids library version mismatches.
 2. Push to GitHub.
 3. At [share.streamlit.io](https://share.streamlit.io) choose **Create app**, select the repository and branch `main`, set the main file to `app.py`, and deploy.
-4. The cloud uses `requirements.txt` (not `environment.yml`). The first visit takes a minute or two while the model trains.
+4. The cloud uses `requirements.txt` (not `environment.local.yml`). The first visit takes a minute or two while the model trains.
 
 ## 10. Project structure
 
@@ -190,7 +190,7 @@ heart_core.py        Data cleaning, augmentation, validation, scoring, explanati
 train.py             Model comparison, threshold selection, saves artifacts/
 data_prep.py         Original data loading and augmentation notebook-style script
 requirements.txt     Packages for Streamlit Cloud
-environment.yml      Packages for local development with mamba
+environment.local.yml      Packages for local development with mamba
 tests/               Unit tests for validation, scoring and augmentation
 data/                uci_heart_combined.csv (combined UCI cohorts)
 artifacts/           Saved model, statistics, test scores, demo file (generated)
