@@ -10,7 +10,7 @@ A recall-first classification model and web app that flags patients who may have
 
 Cardiovascular disease remains a leading cause of mortality, and clinicians lack reliable, data-driven tools to support early risk assessment. That gap carries a high clinical cost when a sick patient is missed.
 
-Work-up capacity (stress tests, imaging, specialist review) is limited, so someone has to decide who is looked at first. Two mistakes are possible, and they are not equally costly:
+Further work-up after a stress test (imaging, angiography, specialist review) is limited, so someone has to decide who is looked at first. Two mistakes are possible, and they are not equally costly:
 
 | Mistake | Consequence |
 |---|---|
@@ -24,38 +24,46 @@ We train classification models to predict the presence of heart disease from str
 - **Target:** heart disease present (`num > 0`) vs. absent (`num = 0`).
 - **Inputs (10):** age, sex, chest pain type, resting blood pressure, cholesterol, fasting blood sugar, resting ECG, maximum heart rate, exercise-induced angina, ST depression.
 - **Output:** a flag (for review / not flagged) and a model score, with the factors that drove the score.
-- **Users and moment of use:** triage nurses and referral coordinators at intake or pre-referral, to order the queue for further review. A clinician decides what happens next.
+- **Users and moment of use:** cardiologists, cardiology NPs/PAs and referring physicians reviewing patients **after an exercise stress test**, to decide who to prioritise for further work-up. Values are typed in from the chart, ECG and stress test reports, by the clinician or a delegate. A clinician decides what happens next.
+- **Not for:** screening the general population, patients without a stress test, or direct use by patients. The data comes only from patients already referred for cardiac evaluation.
 
 ## 3. What it solves
 
 | Need | What SecondLook does |
 |---|---|
-| Consistent first-pass triage | Same ten inputs, same rules, every patient |
+| Consistent review after the stress test | Same ten inputs, same rules, every patient |
 | Don't clear a sick patient | Threshold set by cross-validation to reach about 90% recall |
-| Incomplete records | Missing values are listed and the app refuses to score. It never fills gaps silently. |
+| Stress test not done yet | The patient is listed as **awaiting stress test** and not scored. Stress test values are never estimated. |
+| Cholesterol or fasting blood sugar not measured | Scored with a typical value filled in, and a "less certain" warning |
 | Bad data entry | Impossible values (cholesterol 0, age 150) are rejected. Unusual ones trigger a warning. |
 | Thin training data (women, under-40s) | Shows how many similar patients the model has seen and warns when it is few |
 | Trust and explainability | Score, threshold and per-factor contributions are shown together |
 | Misreading a negative result | "Not flagged" is worded as **not a clearance** |
 | Misreading a positive result | A flag is worded as "look closer", with false alarms expected and a clinician as the next step |
-| Capacity planning | A threshold explorer shows flags, misses and false alarms per N patients at your own prevalence and cost assumptions |
+| Who to look at first | A patient list, sorted by score, built one patient at a time or from a CSV, and downloadable |
+| What a flag means at my clinic | A table shows how the share of false alarms changes with how common disease is |
 
 ## 4. Results
 
-Held-out real test set: **171 patients**, never used for training or for choosing the threshold. The deployed model is **logistic regression**, with a flag threshold of **0.31**. All training and testing uses real patients only.
+All figures use real patients only. The deployed model is **logistic regression** with a flag threshold of **0.31**.
 
-| Model | CV PR-AUC | Test recall | Test specificity | Test precision | Test ROC-AUC |
+**Headline: average over 100 random train/test splits**
+
+Each split trains on a random 80% of the 851 patients, sets the threshold from that 80% alone (out-of-fold scores, 90% recall target), and scores the other 20%, which the model never saw. The range covers 9 in 10 splits.
+
+| Model | ROC-AUC | Recall | Specificity | Precision | PR-AUC |
 |---|---|---|---|---|---|
-| **Logistic regression (deployed)** | **0.883** | **0.892** | **0.679** | **0.769** | **0.853** |
-| Random forest | 0.876 | 0.903 | 0.641 | 0.750 | 0.852 |
-| XGBoost | 0.860 | 0.903 | 0.603 | 0.730 | 0.844 |
+| **Logistic regression (deployed)** | **0.88** (0.84–0.92) | **0.90** (0.85–0.96) | **0.69** (0.62–0.76) | **0.78** (0.74–0.82) | **0.88** (0.83–0.93) |
+| Random forest | 0.88 (0.84–0.91) | 0.90 (0.85–0.96) | 0.69 (0.60–0.76) | 0.78 (0.73–0.81) | 0.87 (0.82–0.92) |
+| XGBoost | 0.87 (0.83–0.91) | 0.91 (0.84–0.96) | 0.66 (0.58–0.73) | 0.76 (0.72–0.80) | 0.87 (0.82–0.92) |
 
 **How to read it**
 
-- About **89 in 100** patients with disease are flagged. About **32 in 100** patients without disease are flagged too. That is the price of recall.
-- **The model differences are within noise.** With 171 test patients, these differences are too small to separate the models. We chose logistic regression because it scored best in cross-validation and is the easiest to explain.
-- **Not comparable with the earlier version.** Earlier results (test ROC-AUC 0.92) included patients whose missing stress-test values were imputed. Those values can carry cohort cues the app would never see. The current figures come from patients with real stress-test values only.
-- **Precision depends on how common disease is.** The modeled data is 55% disease. In a population where disease is rarer, a larger share of flags would be false alarms.
+- About **90 in 100** patients with disease are flagged. About **31 in 100** patients without disease are flagged too. That is the price of recall.
+- **The models are indistinguishable.** Their ranges overlap almost completely. Logistic regression is used because it scored best in training-set cross-validation (PR-AUC 0.88) and its reasons are easy to show.
+- **Why repeated splits.** With about 170 test patients, one split is noisy: ROC-AUC for the same method ranges from about 0.84 to 0.92 depending only on which patients land in the test set. The fixed split used for model selection (seed 42, 171 test patients) happened to fall low, at ROC-AUC 0.85 and recall 0.89.
+- **Same as the earlier version.** The earlier app reported ROC-AUC 0.92 from one split of all 920 patients. Repeating that approach over 100 splits averages 0.88 as well, so 0.92 was a favourable split, not a better model. On the same complete-data patients the two approaches score the same (0.889 vs 0.888). The 69 excluded patients were harder to predict, not easier (ROC-AUC 0.77 for the earlier model).
+- **Precision depends on how common disease is.** The modeled data is 54% disease. Where disease is rarer, a larger share of flags would be false alarms.
 
 **Transfer to a new site (leave-one-cohort-out, logistic regression)**
 
@@ -91,7 +99,7 @@ Source: [UCI Heart Disease dataset](https://archive.ics.uci.edu/dataset/45/heart
 - **Negative ST depression is allowed** (down to -3). 12 patients (11 Switzerland, 1 VA) have values down to -2.6, most likely ST elevation recorded as negative. The app accepts them with a confirmation warning.
 - **`slope` was tested and left out.** On the same 606 patients it improved AUC by under 0.01. Requiring it would drop 245 patients, mostly disease-free Hungarian ones, and imputing it would leak the outcome, because in Hungarian a missing slope mostly means no disease.
 - **No synthetic data.** An earlier smoothed-bootstrap augmentation (10,000 rows) made no difference to any metric and added made-up stress-test values, so it was removed.
-- `ca`, `thal` and `slope` are **excluded**. They are missing for most patients and need specialised tests that an intake user rarely has.
+- `ca`, `thal` and `slope` are **excluded**. They are missing for many patients. `slope` was tested and added almost nothing (see below); `ca` comes from angiography, part of the outcome work-up itself.
 - The cohort (`source`) is kept for analysis but is **never a model input**.
 - The Framingham dataset was considered and **not merged**. It predicts a different outcome (10-year CHD risk), so combining it with disease presence would mix two different questions.
 
@@ -103,18 +111,23 @@ Source: [UCI Heart Disease dataset](https://archive.ics.uci.edu/dataset/45/heart
 4. **Models compared.** Logistic regression, random forest, XGBoost.
 5. **Threshold.** The highest threshold that still reaches 90% recall on out-of-fold training predictions. The test set is not used to choose it.
 6. **Selection.** The deployed model is the one with the best cross-validated PR-AUC.
-7. **Site transfer.** Leave-one-cohort-out evaluation for each model, saved in `artifacts/metrics.json`.
-8. **Final model.** Refit on all 851 modeled records. Test figures above come from the train-split model.
+7. **Repeated splits.** 100 random 80/20 splits per model, each with its own preprocessing, threshold and fit on the training part only. Reported as mean and 5th–95th percentile (`python train.py --repeats 100`; takes a few minutes. The app's first-launch training skips this and keeps the saved results).
+8. **Site transfer.** Leave-one-cohort-out evaluation for each model, saved in `artifacts/metrics.json`.
+9. **Final model.** Refit on all 851 modeled records. Reported figures come from train-split models, never the final one.
 
 ## 7. The app
 
+A warm, light theme (cream with a teal accent, rounded shapes) with the SecondLook mark, a magnifying glass over a heartbeat line. Navigation is at the top: **Assess**, **My list**, **About**.
+
 | Page | Purpose |
 |---|---|
-| **Overview** | Business problem, a 100-patient picture of catches and false alarms, who the model has seen, model comparison, safeguards |
-| **Assess a patient** | Live form with example cases, flag, score, coverage check and a "what drove this score" chart |
-| **Score a file** | Upload a CSV (or load the demo file). Every row is scored or given a clear reason. Download results. |
-| **Choose a threshold** | Sliders for threshold, prevalence and cost ratio. Shows flags, misses, false alarms and expected cost. |
-| **Model details** | Model comparison, cohort tables, age/sex coverage, intended use and limits |
+| **Assess** (home) | Three short steps: **Patient** (reference, age, sex, chest pain) → **Tests** (resting measures, ECG and stress test report) → **Result**. The result shows one of four states (flagged for review, not flagged, awaiting stress test, needs correction), the score against the flag line, and any warnings. "Why this score?" and "Data check" open on request. Add the patient to the list, edit values, or start a new patient. "Try an example" loads sample cases. |
+| **My list** | Everyone added or uploaded, flagged patients first by score. Filter by result, show entered values, download, open a patient to add stress test results later, or remove patients. Upload a CSV (template and demo list provided). |
+| **About** | Three tabs: *In short* (how it works, who it is for and not for), *How well it works* (100-patient picture, what a flag means at different disease rates, results at a new hospital, model comparison), *Data and limits*. |
+
+**Privacy.** The list lives only in the browser tab (Streamlit session state). Refreshing or closing the tab clears it, and nothing is saved on the server. Users download the list to keep it and should avoid full names.
+
+**Re-uploading.** A CSV row whose `patient_id` is already in the list replaces it, so a clinic can upload the list again once stress test results are in.
 
 ## 8. Run it locally
 
