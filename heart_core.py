@@ -181,8 +181,8 @@ def validate(inputs: dict, stats: dict) -> dict:
                 n = similar_count(age, sex, stats)
                 if n < MIN_SIMILAR:
                     out["warnings"].append(
-                        f"Only {n} training patients are the same sex and within 5 years of this age. "
-                        "The score is less reliable for under-represented groups.")
+                        f"Only {n} patients like this ({'women' if int(sex) == 0 else 'men'} within 5 years "
+                        f"of age {age:g}) were in the training data, so treat the score with extra caution.")
         for f in ("trestbps", "chol", "thalach", "oldpeak"):
             v = val(f)
             if v is None:

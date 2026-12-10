@@ -57,7 +57,7 @@ header[data-testid="stHeader"] {display: none;}
 
 /* cards and text */
 .card {background: CARD; border: 1px solid LINE; border-radius: 20px; padding: 20px 22px; box-shadow: 0 2px 10px rgba(120,90,60,.05);}
-.card h4 {margin: 0 0 6px 0; font-size: 1.02rem; font-weight: 800; color: INK;}
+.card .h4 {margin: 0 0 6px 0; font-size: 1.02rem; font-weight: 800; color: INK;}
 .card p, .card li {font-size: .92rem; color: #4A4356; line-height: 1.55; margin: 0 0 6px 0;}
 .card ul {padding-left: 18px; margin: 0;}
 .ico {width: 40px; height: 40px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
@@ -90,7 +90,7 @@ header[data-testid="stHeader"] {display: none;}
 .result .badge {flex: 0 0 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
                 font-size: 1.7rem; color: #fff; font-weight: 800;}
 .result .k {font-size: .78rem; font-weight: 800; letter-spacing: .7px; text-transform: uppercase;}
-.result h3 {margin: 2px 0 6px 0; font-size: 1.4rem; font-weight: 800; color: INK; letter-spacing: -.2px;}
+.result .h3 {margin: 2px 0 6px 0; font-size: 1.4rem; font-weight: 800; color: INK; letter-spacing: -.2px;}
 .result p {margin: 4px 0; font-size: .95rem; color: #4A4356; line-height: 1.55;}
 .r-flag {background: BERRY_SOFT; border-color: #F1C9D6;} .r-flag .badge {background: BERRY;} .r-flag .k {color: BERRY;}
 .r-ok {background: SAGE_SOFT; border-color: #C9D9EE;} .r-ok .badge {background: SAGE;} .r-ok .k {color: SAGE;}
@@ -108,7 +108,7 @@ header[data-testid="stHeader"] {display: none;}
 
 /* list page */
 .empty {text-align: center; background: CARD; border: 1px dashed LINE; border-radius: 24px; padding: 36px 20px; margin: 10px 0;}
-.empty h4 {font-size: 1.15rem; font-weight: 800; color: INK; margin: 10px 0 4px 0;}
+.empty .h4 {font-size: 1.15rem; font-weight: 800; color: INK; margin: 10px 0 4px 0;}
 .empty p {color: MUTED; font-size: .92rem; margin: 0;}
 .privacy {font-size: .82rem; color: MUTED; margin: 2px 0 12px 0;}
 
@@ -150,7 +150,7 @@ def show(s):
 
 def card(title, body, icon=""):
     ico = f'<div class="ico">{icon}</div>' if icon else ""
-    return f'<div class="card">{ico}<h4>{title}</h4>{body}</div>'
+    return f'<div class="card">{ico}<div class="h4">{title}</div>{body}</div>'
 
 
 def grid(n, items):
@@ -432,7 +432,7 @@ def result_card(res, kind):
             f"<p>Missing: {', '.join(short(m) for m in res['missing'])}.</p>"
         head, body = ("Something needs fixing first", items)
     show(f'<div class="result {cls}"><div class="badge">{sym}</div><div><div class="k">{label}</div>'
-         f'<h3>{head}</h3>{body}</div></div>')
+         f'<div class="h3">{head}</div>{body}</div></div>')
     if res["scored"]:
         color = C["BERRY"] if kind == "flag" else C["SAGE"]
         show(f'<div class="meter"><div class="meter-fill" style="width:{res["score"] * 100:.0f}%;background:{color}">'
@@ -513,16 +513,10 @@ def page_assess():
         show(f'<div class="summary">{summary_line(values)}</div>')
         result_card(res, kind)
 
-        notes = [w for w in res["warnings"]]
-        n_sim = None
-        if not res["errors"]:
-            n_sim = hc.similar_count(values["age"], values["sex"], stats)
-            if n_sim < hc.MIN_SIMILAR:
-                notes.append(f"Only {n_sim} patients like this ({'women' if int(values['sex']) == 0 else 'men'} "
-                             f"within 5 years of age {values['age']:g}) were in the training data, "
-                             "so treat the score with extra caution.")
-        for w in dict.fromkeys(notes):
+        # All warnings (including thin training coverage) come from hc.validate, so each shows once.
+        for w in res["warnings"]:
             show(f'<div class="note">⚠ {w}</div>')
+        n_sim = None if res["errors"] else hc.similar_count(values["age"], values["sex"], stats)
 
         added = st.session_state["added_pid"]
         in_list = st.session_state["pid"].strip() in {r["patient_id"] for r in st.session_state["queue"]}
@@ -608,7 +602,7 @@ def page_list():
         st.session_state["flash"] = None
 
     if not st.session_state["queue"]:
-        show(f'<div class="empty">{logo(56)}<h4>Your list is empty</h4>'
+        show(f'<div class="empty">{logo(56)}<div class="h4">Your list is empty</div>'
              '<p>Add a patient, or upload a file below. You can also load the demo list to look around.</p></div>')
         upload_box()
         show('<div class="privacy">🔒 The list stays in this browser tab only. Refreshing or closing the tab clears '
