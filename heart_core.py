@@ -1,4 +1,4 @@
-"""Shared logic: data loading, cleaning, augmentation, input validation, scoring."""
+"""Shared logic: data loading, cleaning, input validation, scoring."""
 from __future__ import annotations
 
 import json
@@ -30,6 +30,13 @@ FEATURES = ["age", "sex", "cp", "trestbps", "chol", "fbs",
 NUMERIC = ["age", "trestbps", "chol", "thalach", "oldpeak"]
 CATEGORICAL = ["sex", "cp", "fbs", "restecg", "exang"]
 
+# Fields that come from the stress test / ECG report. A patient without them is
+# "awaiting stress test" and is never scored; stress values are never imputed.
+STRESS = ["restecg", "thalach", "exang", "oldpeak"]
+# Often unmeasured in practice; may be blank (imputed, with a warning).
+OPTIONAL = ["chol", "fbs"]
+REQUIRED = [f for f in FEATURES if f not in OPTIONAL]
+
 LABELS = {
     "age": "Age (years)", "sex": "Sex", "cp": "Chest pain type",
     "trestbps": "Resting blood pressure (mm Hg)",
@@ -47,6 +54,8 @@ CHOICES = {
     "exang": {0: "No", 1: "Yes"},
 }
 # Values outside these limits are rejected as implausible entries.
+# oldpeak may be negative: 12 training patients (11 Switzerland, 1 VA) have values
+# down to -2.6, most likely ST elevation recorded as negative depression.
 HARD_LIMITS = {
     "age": (18, 110), "trestbps": (60, 260), "chol": (80, 700),
     "thalach": (50, 230), "oldpeak": (-3.0, 8.0),
@@ -85,33 +94,15 @@ def clean(data: pd.DataFrame) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
-def augment(train_df: pd.DataFrame, n_total: int, seed: int = 42,
-            noise_fraction: float = 0.02) -> pd.DataFrame:
-    """Smoothed bootstrap built from training rows only (never from test rows)."""
-    rng = np.random.default_rng(seed)
-    n_new = max(0, n_total - len(train_df))
-    if n_new == 0:
-        return train_df.copy()
-    probs = train_df["num"].value_counts(normalize=True).sort_index()
-    raw = probs * n_new
-    quotas = np.floor(raw).astype(int)
-    for label in (raw - quotas).sort_values(ascending=False).index[: n_new - int(quotas.sum())]:
-        quotas.loc[label] += 1
-    parts = []
-    for label, n_rows in quotas.items():
-        pool = train_df[train_df["num"] == label]
-        block = pool.iloc[rng.integers(0, len(pool), int(n_rows))].copy().reset_index(drop=True)
-        for col in NUMERIC:
-            sd = pool[col].std()
-            ok = block[col].notna()
-            if pd.notna(sd) and sd > 0 and ok.any():
-                block.loc[ok, col] += rng.normal(0, noise_fraction * sd, int(ok.sum()))
-                block[col] = block[col].clip(pool[col].min(), pool[col].max())
-        for col in ["age", "trestbps", "chol", "thalach"]:
-            block[col] = block[col].round()
-        block["oldpeak"] = block["oldpeak"].round(1)
-        parts.append(block)
-    return pd.concat([train_df, *parts], ignore_index=True)
+def modeling_set(df: pd.DataFrame) -> pd.DataFrame:
+    """Rows the model may train and be tested on.
+
+    Training must match use: the app refuses to score a patient with any REQUIRED
+    field missing (stress-test fields included), so those rows are excluded here
+    rather than imputed. Only OPTIONAL fields (cholesterol, fasting blood sugar)
+    may be blank; the pipeline imputes them, as it will in the app.
+    """
+    return df.dropna(subset=REQUIRED).reset_index(drop=True)
 
 
 # ---------------------------------------------------------------- dataset stats
@@ -144,16 +135,25 @@ def similar_count(age: float, sex: int, stats: dict, window: int = 5) -> int:
 # ---------------------------------------------------------------- inputs
 def validate(inputs: dict, stats: dict) -> dict:
     """Check one record. Returns missing fields, blocking errors and soft warnings."""
-    out = {"missing": [], "errors": [], "warnings": []}
+    out = {"missing": [], "optional_missing": [], "awaiting_stress": False,
+           "errors": [], "warnings": []}
+
+    def blank(v):
+        return v is None or (isinstance(v, float) and np.isnan(v))
 
     for f in FEATURES:
-        v = inputs.get(f)
-        if v is None or (isinstance(v, float) and np.isnan(v)):
-            out["missing"].append(f)
+        if blank(inputs.get(f)):
+            (out["optional_missing"] if f in OPTIONAL else out["missing"]).append(f)
+    # Missing only stress-test fields: the patient is waiting for the test, not mis-entered.
+    out["awaiting_stress"] = bool(out["missing"]) and set(out["missing"]) <= set(STRESS)
+    if out["optional_missing"]:
+        out["warnings"].append(
+            "Not available: " + ", ".join(LABELS[f] for f in out["optional_missing"])
+            + ". The model fills these with a typical value, so the score is less certain.")
 
     def val(f):
         v = inputs.get(f)
-        return None if f in out["missing"] else v
+        return None if blank(v) else v
 
     for f, (lo, hi) in HARD_LIMITS.items():
         v = val(f)
@@ -192,10 +192,17 @@ def validate(inputs: dict, stats: dict) -> dict:
                 out["warnings"].append(
                     f"{LABELS[f]} = {v:g} is outside the range seen in training "
                     f"({lo:g}-{hi:g}); the model has little basis for this value.")
+        if val("oldpeak") is not None and inputs["oldpeak"] < 0:
+            out["warnings"].append("ST depression is negative. Confirm this is ST elevation "
+                                   "recorded as a negative value, not an entry error.")
         if age is not None and val("thalach") is not None and inputs["thalach"] > 1.15 * (220 - age):
             out["warnings"].append("Maximum heart rate is well above the age-predicted "
                                    "maximum (220 - age). Please re-check it.")
     return out
+
+
+def _num(v):
+    return np.nan if v is None else float(v)
 
 
 def assess(inputs: dict, artifacts: dict) -> dict:
@@ -204,7 +211,7 @@ def assess(inputs: dict, artifacts: dict) -> dict:
     out["scored"] = False
     if out["missing"] or out["errors"]:
         return out
-    row = pd.DataFrame([{f: float(inputs[f]) for f in FEATURES}])
+    row = pd.DataFrame([{f: _num(inputs.get(f)) for f in FEATURES}])
     score = float(artifacts["model"]["pipeline"].predict_proba(row)[0, 1])
     out.update(scored=True, score=score, threshold=artifacts["model"]["threshold"],
                flagged=score >= artifacts["model"]["threshold"])
@@ -228,7 +235,9 @@ def batch_assess(df: pd.DataFrame, artifacts: dict) -> pd.DataFrame:
     rows, valid_idx = [], []
     for i, rec in enumerate(work[FEATURES].to_dict("records")):
         res = validate({k: (None if pd.isna(v) else v) for k, v in rec.items()}, stats)
-        if res["missing"]:
+        if res["awaiting_stress"]:
+            status, issues = "Awaiting stress test", "Missing: " + ", ".join(LABELS[m] for m in res["missing"])
+        elif res["missing"]:
             status, issues = "Incomplete", "Missing: " + ", ".join(LABELS[m] for m in res["missing"])
         elif res["errors"]:
             status, issues = "Invalid entry", " | ".join(res["errors"])
@@ -256,7 +265,7 @@ def explain(inputs: dict, artifacts: dict):
     if bg is None or not hasattr(clf, "coef_"):
         return None
     pre = m["pipeline"].named_steps["pre"]
-    X = pre.transform(pd.DataFrame([{f: float(inputs[f]) for f in FEATURES}]))
+    X = pre.transform(pd.DataFrame([{f: _num(inputs.get(f)) for f in FEATURES}]))
     X = X.toarray() if hasattr(X, "toarray") else np.asarray(X)
     contrib = clf.coef_[0] * (X[0] - np.asarray(bg))
     agg: dict = {}

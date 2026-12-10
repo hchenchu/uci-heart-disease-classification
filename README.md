@@ -42,23 +42,35 @@ We train classification models to predict the presence of heart disease from str
 
 ## 4. Results
 
-Held-out real test set: **184 patients**, never used for training or for choosing the threshold. The deployed model is **logistic regression trained on real data only**, with a flag threshold of **0.34**.
+Held-out real test set: **171 patients**, never used for training or for choosing the threshold. The deployed model is **logistic regression**, with a flag threshold of **0.31**. All training and testing uses real patients only.
 
-| Model | Training data | CV PR-AUC | Test recall | Test specificity | Test precision | Test ROC-AUC |
-|---|---|---|---|---|---|---|
-| **Logistic regression** | **real only (deployed)** | **0.862** | **0.941** | **0.659** | **0.774** | **0.923** |
-| Logistic regression | real + synthetic | 0.861 | 0.941 | 0.659 | 0.774 | 0.923 |
-| Random forest | real only | 0.848 | 0.941 | 0.671 | 0.780 | 0.914 |
-| Random forest | real + synthetic | 0.846 | 0.941 | 0.707 | 0.800 | 0.904 |
-| XGBoost | real only | 0.850 | 0.931 | 0.659 | 0.772 | 0.909 |
-| XGBoost | real + synthetic | 0.845 | 0.931 | 0.634 | 0.760 | 0.912 |
+| Model | CV PR-AUC | Test recall | Test specificity | Test precision | Test ROC-AUC |
+|---|---|---|---|---|---|
+| **Logistic regression (deployed)** | **0.883** | **0.892** | **0.679** | **0.769** | **0.853** |
+| Random forest | 0.876 | 0.903 | 0.641 | 0.750 | 0.852 |
+| XGBoost | 0.860 | 0.903 | 0.603 | 0.730 | 0.844 |
 
 **How to read it**
 
-- About **94 in 100** patients with disease are flagged. About **34 in 100** patients without disease are flagged too. That is the price of recall.
-- **Augmentation made no real difference.** Synthetic rows are resampled from real patients, so they add no new information. All metrics are reported on real patients only.
-- **The model differences are within noise.** With 184 test patients, recall of 0.94 could plausibly be anywhere from about 0.88 to 0.97. We chose logistic regression because it scored best in cross-validation and is the easiest to explain.
-- **Precision depends on how common disease is.** The training data is 55% disease. In a population where disease is rarer, a larger share of flags would be false alarms. The *Choose a threshold* page shows this.
+- About **89 in 100** patients with disease are flagged. About **32 in 100** patients without disease are flagged too. That is the price of recall.
+- **The model differences are within noise.** With 171 test patients, these differences are too small to separate the models. We chose logistic regression because it scored best in cross-validation and is the easiest to explain.
+- **Not comparable with the earlier version.** Earlier results (test ROC-AUC 0.92) included patients whose missing stress-test values were imputed. Those values can carry cohort cues the app would never see. The current figures come from patients with real stress-test values only.
+- **Precision depends on how common disease is.** The modeled data is 55% disease. In a population where disease is rarer, a larger share of flags would be false alarms.
+
+**Transfer to a new site (leave-one-cohort-out, logistic regression)**
+
+Train on three cohorts, test on the fourth. The threshold is set on the training cohorts only.
+
+| Held-out cohort | Patients | % disease | Recall | Specificity | ROC-AUC |
+|---|---|---|---|---|---|
+| Cleveland | 303 | 46 | 0.86 | 0.68 | 0.86 |
+| Hungarian | 292 | 36 | 0.91 | 0.68 | 0.89 |
+| Switzerland | 116 | 93 | 0.88 | 0.63* | 0.74 |
+| VA | 140 | 79 | 0.98 | 0.17 | 0.73 |
+
+\*Only 8 Switzerland patients are disease-free, so its specificity is very uncertain.
+
+Recall holds up at every site. Discrimination drops at Switzerland and VA, and at VA the model flags almost everyone. A new clinic should expect a worse operating point than the pooled test set suggests until the model is checked on its own patients.
 
 ## 5. Data
 
@@ -74,25 +86,31 @@ Source: [UCI Heart Disease dataset](https://archive.ics.uci.edu/dataset/45/heart
 **Cleaning and design decisions**
 
 - Cholesterol 0 and resting blood pressure 0 in the raw files are treated as **missing**, not as measurements.
+- **Training matches use.** The app will not score a patient missing any required field, so those patients are excluded from training and testing rather than imputed. **851 of 920** patients are modeled (excluded: Hungarian 2, Switzerland 7, VA 60). Stress-test values are never imputed.
+- **Only cholesterol and fasting blood sugar may be blank.** They are often unmeasured in practice. The pipeline imputes them (median and most frequent, fit on training data only), and the app warns that the score is less certain. All Switzerland cholesterol values are missing, so they are imputed. No missing-value indicator is used, because it would reveal the cohort.
+- **Negative ST depression is allowed** (down to -3). 12 patients (11 Switzerland, 1 VA) have values down to -2.6, most likely ST elevation recorded as negative. The app accepts them with a confirmation warning.
+- **`slope` was tested and left out.** On the same 606 patients it improved AUC by under 0.01. Requiring it would drop 245 patients, mostly disease-free Hungarian ones, and imputing it would leak the outcome, because in Hungarian a missing slope mostly means no disease.
+- **No synthetic data.** An earlier smoothed-bootstrap augmentation (10,000 rows) made no difference to any metric and added made-up stress-test values, so it was removed.
 - `ca`, `thal` and `slope` are **excluded**. They are missing for most patients and need specialised tests that an intake user rarely has.
 - The cohort (`source`) is kept for analysis but is **never a model input**.
 - The Framingham dataset was considered and **not merged**. It predicts a different outcome (10-year CHD risk), so combining it with disease presence would mix two different questions.
 
 ## 6. Method
 
-1. **Split first.** 80/20 stratified split of real records (736 train / 184 test) before anything is generated.
-2. **Preprocessing inside the model pipeline.** Median imputation and scaling for numeric fields. Most-frequent imputation and one-hot encoding for categorical fields. Fitted on training data only.
-3. **Augmentation experiment.** Synthetic training rows come from a smoothed bootstrap of real training rows (same outcome class, small noise on continuous values). They are generated from the training portion only, and inside each cross-validation fold. Augmented training sets are 10,000 rows. The test set stays real.
-4. **Models compared.** Logistic regression, random forest, XGBoost, each on real-only and augmented training.
+1. **Modeling set.** Patients with every required field (851 of 920). See *Cleaning and design decisions*.
+2. **Split first.** 80/20 split of real records stratified by `num` (680 train / 171 test).
+3. **Preprocessing inside the model pipeline.** Median imputation and scaling for numeric fields. Most-frequent imputation and one-hot encoding for categorical fields. Fit on training data only, and inside each cross-validation fold.
+4. **Models compared.** Logistic regression, random forest, XGBoost.
 5. **Threshold.** The highest threshold that still reaches 90% recall on out-of-fold training predictions. The test set is not used to choose it.
-6. **Selection.** The deployed configuration is the one with the best cross-validated PR-AUC.
-7. **Final model.** Refit on all 920 real records. Test figures above come from the train-split model.
+6. **Selection.** The deployed model is the one with the best cross-validated PR-AUC.
+7. **Site transfer.** Leave-one-cohort-out evaluation for each model, saved in `artifacts/metrics.json`.
+8. **Final model.** Refit on all 851 modeled records. Test figures above come from the train-split model.
 
 ## 7. The app
 
 | Page | Purpose |
 |---|---|
-| **Overview** | Business problem, a 100-patient picture of catches and false alarms, who the model has seen, real-vs-augmented comparison, safeguards |
+| **Overview** | Business problem, a 100-patient picture of catches and false alarms, who the model has seen, model comparison, safeguards |
 | **Assess a patient** | Live form with example cases, flag, score, coverage check and a "what drove this score" chart |
 | **Score a file** | Upload a CSV (or load the demo file). Every row is scored or given a clear reason. Download results. |
 | **Choose a threshold** | Sliders for threshold, prevalence and cost ratio. Shows flags, misses, false alarms and expected cost. |
@@ -186,12 +204,11 @@ python -m pytest tests
 
 ```
 app.py               Streamlit app (pages, layout, charts)
-heart_core.py        Data cleaning, augmentation, validation, scoring, explanations
+heart_core.py        Data cleaning, modeling set, validation, scoring, explanations
 train.py             Model comparison, threshold selection, saves artifacts/
-data_prep.py         Original data loading and augmentation notebook-style script
 requirements.txt     Packages for Streamlit Cloud
 environment.local.yml      Packages for local development with mamba
-tests/               Unit tests for validation, scoring and augmentation
+tests/               Unit tests for cleaning, validation and scoring
 data/                uci_heart_combined.csv (combined UCI cohorts)
 artifacts/           Saved model, statistics, test scores, demo file (generated)
 .streamlit/          App theme
@@ -203,17 +220,17 @@ artifacts/           Saved model, statistics, test scores, demo file (generated)
 - **Women and under-40s are under-represented.** About 20% of patients are women and about 7% are under 40. Scores are less reliable there.
 - **The cohorts differ a lot.** Switzerland and VA are mostly disease cases, and Switzerland has no cholesterol values. The model may partly learn which hospital a patient came from.
 - **Scores are not probabilities.** They rank patients and are not calibrated.
-- **No external or prospective validation.** The test set is a random split of the same pooled data, so it does not show how the model would perform at a new hospital.
+- **No external or prospective validation.** Leave-one-cohort-out results show weaker discrimination at Switzerland and VA, and very low specificity at VA. No current patients have been tested.
+- **Excluding incomplete patients shifts VA slightly.** VA patients missing stress-test data had less disease (62%) than those kept (79%).
 - **Excluded features.** `ca`, `thal` and `slope` could add accuracy but need specialised tests.
 
 ## 12. Next steps
 
-1. Hold out a whole hospital cohort in turn (train on three, test on one) to estimate transfer to a new site.
-2. Calibrate the score into a true probability.
-3. Check performance separately for women and younger patients.
-4. Validate prospectively on current patients from the target site.
-5. Decide the flag threshold with clinicians, using their own capacity and cost trade-offs.
-6. Complete the regulatory review that decision-support software requires before any real use.
+1. Calibrate the score into a true probability.
+2. Check performance separately for women and younger patients.
+3. Validate prospectively on current patients from the target site.
+4. Decide the flag threshold with clinicians, using their own capacity and cost trade-offs.
+5. Complete the regulatory review that decision-support software requires before any real use.
 
 ## Team
 

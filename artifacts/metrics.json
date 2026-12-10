@@ -1,122 +1,207 @@
 {
-  "deployed": "logistic_regression|real_only",
+  "deployed": "logistic_regression",
   "target_recall": 0.9,
-  "n_train": 736,
-  "n_test": 184,
-  "note": "Test metrics come from models fit on the training split only; the deployed model is refit on all real records.",
+  "n_train": 680,
+  "n_test": 171,
+  "data": {
+    "required": [
+      "age",
+      "sex",
+      "cp",
+      "trestbps",
+      "restecg",
+      "thalach",
+      "exang",
+      "oldpeak"
+    ],
+    "optional_imputed": [
+      "chol",
+      "fbs"
+    ],
+    "by_cohort": {
+      "cleveland": {
+        "n_raw": 303,
+        "n_modeled": 303,
+        "n_excluded": 0
+      },
+      "hungarian": {
+        "n_raw": 294,
+        "n_modeled": 292,
+        "n_excluded": 2
+      },
+      "switzerland": {
+        "n_raw": 123,
+        "n_modeled": 116,
+        "n_excluded": 7
+      },
+      "va": {
+        "n_raw": 200,
+        "n_modeled": 140,
+        "n_excluded": 60
+      }
+    },
+    "n_raw": 920,
+    "n_modeled": 851
+  },
+  "note": "Test metrics come from models fit on the training split only; the deployed model is refit on all modeled records. by_cohort is leave-one-cohort-out (train on three cohorts, test on the fourth).",
   "results": {
-    "logistic_regression|real_only": {
+    "logistic_regression": {
       "model": "logistic_regression",
-      "training": "real_only",
-      "cv_pr_auc": 0.862,
-      "threshold": 0.3424,
+      "training": "real",
+      "cv_pr_auc": 0.883,
+      "threshold": 0.3056,
       "test": {
-        "threshold": 0.3424,
-        "recall": 0.941,
-        "specificity": 0.659,
-        "precision": 0.774,
-        "f1": 0.85,
-        "roc_auc": 0.923,
-        "pr_auc": 0.944,
-        "tn": 54,
-        "fp": 28,
-        "fn": 6,
-        "tp": 96
+        "threshold": 0.3056,
+        "recall": 0.892,
+        "specificity": 0.679,
+        "precision": 0.769,
+        "f1": 0.826,
+        "roc_auc": 0.853,
+        "pr_auc": 0.873,
+        "tn": 53,
+        "fp": 25,
+        "fn": 10,
+        "tp": 83
+      },
+      "by_cohort": {
+        "cleveland": {
+          "n": 303,
+          "pct_disease": 45.9,
+          "threshold": 0.3562,
+          "recall": 0.856,
+          "specificity": 0.677,
+          "roc_auc": 0.862
+        },
+        "hungarian": {
+          "n": 292,
+          "pct_disease": 36.0,
+          "threshold": 0.2938,
+          "recall": 0.905,
+          "specificity": 0.684,
+          "roc_auc": 0.889
+        },
+        "switzerland": {
+          "n": 116,
+          "pct_disease": 93.1,
+          "threshold": 0.3049,
+          "recall": 0.88,
+          "specificity": 0.625,
+          "roc_auc": 0.735
+        },
+        "va": {
+          "n": 140,
+          "pct_disease": 78.6,
+          "threshold": 0.3241,
+          "recall": 0.982,
+          "specificity": 0.167,
+          "roc_auc": 0.732
+        }
       }
     },
-    "logistic_regression|augmented": {
-      "model": "logistic_regression",
-      "training": "augmented",
-      "cv_pr_auc": 0.861,
-      "threshold": 0.3362,
-      "test": {
-        "threshold": 0.3362,
-        "recall": 0.941,
-        "specificity": 0.659,
-        "precision": 0.774,
-        "f1": 0.85,
-        "roc_auc": 0.923,
-        "pr_auc": 0.945,
-        "tn": 54,
-        "fp": 28,
-        "fn": 6,
-        "tp": 96
-      }
-    },
-    "random_forest|real_only": {
+    "random_forest": {
       "model": "random_forest",
-      "training": "real_only",
-      "cv_pr_auc": 0.848,
-      "threshold": 0.4216,
+      "training": "real",
+      "cv_pr_auc": 0.876,
+      "threshold": 0.375,
       "test": {
-        "threshold": 0.4216,
-        "recall": 0.941,
-        "specificity": 0.671,
-        "precision": 0.78,
-        "f1": 0.853,
-        "roc_auc": 0.914,
-        "pr_auc": 0.928,
-        "tn": 55,
-        "fp": 27,
-        "fn": 6,
-        "tp": 96
-      }
-    },
-    "random_forest|augmented": {
-      "model": "random_forest",
-      "training": "augmented",
-      "cv_pr_auc": 0.846,
-      "threshold": 0.3859,
-      "test": {
-        "threshold": 0.3859,
-        "recall": 0.941,
-        "specificity": 0.707,
-        "precision": 0.8,
-        "f1": 0.865,
-        "roc_auc": 0.904,
-        "pr_auc": 0.91,
-        "tn": 58,
-        "fp": 24,
-        "fn": 6,
-        "tp": 96
-      }
-    },
-    "xgboost|real_only": {
-      "model": "xgboost",
-      "training": "real_only",
-      "cv_pr_auc": 0.85,
-      "threshold": 0.3448,
-      "test": {
-        "threshold": 0.3448,
-        "recall": 0.931,
-        "specificity": 0.659,
-        "precision": 0.772,
-        "f1": 0.844,
-        "roc_auc": 0.909,
-        "pr_auc": 0.924,
-        "tn": 54,
+        "threshold": 0.375,
+        "recall": 0.903,
+        "specificity": 0.641,
+        "precision": 0.75,
+        "f1": 0.82,
+        "roc_auc": 0.852,
+        "pr_auc": 0.858,
+        "tn": 50,
         "fp": 28,
-        "fn": 7,
-        "tp": 95
+        "fn": 9,
+        "tp": 84
+      },
+      "by_cohort": {
+        "cleveland": {
+          "n": 303,
+          "pct_disease": 45.9,
+          "threshold": 0.4209,
+          "recall": 0.892,
+          "specificity": 0.549,
+          "roc_auc": 0.859
+        },
+        "hungarian": {
+          "n": 292,
+          "pct_disease": 36.0,
+          "threshold": 0.4398,
+          "recall": 0.857,
+          "specificity": 0.727,
+          "roc_auc": 0.87
+        },
+        "switzerland": {
+          "n": 116,
+          "pct_disease": 93.1,
+          "threshold": 0.3754,
+          "recall": 0.833,
+          "specificity": 0.625,
+          "roc_auc": 0.785
+        },
+        "va": {
+          "n": 140,
+          "pct_disease": 78.6,
+          "threshold": 0.3802,
+          "recall": 0.964,
+          "specificity": 0.1,
+          "roc_auc": 0.675
+        }
       }
     },
-    "xgboost|augmented": {
+    "xgboost": {
       "model": "xgboost",
-      "training": "augmented",
-      "cv_pr_auc": 0.845,
-      "threshold": 0.333,
+      "training": "real",
+      "cv_pr_auc": 0.86,
+      "threshold": 0.284,
       "test": {
-        "threshold": 0.333,
-        "recall": 0.931,
-        "specificity": 0.634,
-        "precision": 0.76,
-        "f1": 0.837,
-        "roc_auc": 0.912,
-        "pr_auc": 0.933,
-        "tn": 52,
-        "fp": 30,
-        "fn": 7,
-        "tp": 95
+        "threshold": 0.284,
+        "recall": 0.903,
+        "specificity": 0.603,
+        "precision": 0.73,
+        "f1": 0.808,
+        "roc_auc": 0.844,
+        "pr_auc": 0.851,
+        "tn": 47,
+        "fp": 31,
+        "fn": 9,
+        "tp": 84
+      },
+      "by_cohort": {
+        "cleveland": {
+          "n": 303,
+          "pct_disease": 45.9,
+          "threshold": 0.3396,
+          "recall": 0.892,
+          "specificity": 0.543,
+          "roc_auc": 0.833
+        },
+        "hungarian": {
+          "n": 292,
+          "pct_disease": 36.0,
+          "threshold": 0.3876,
+          "recall": 0.895,
+          "specificity": 0.663,
+          "roc_auc": 0.855
+        },
+        "switzerland": {
+          "n": 116,
+          "pct_disease": 93.1,
+          "threshold": 0.2488,
+          "recall": 0.88,
+          "specificity": 0.5,
+          "roc_auc": 0.758
+        },
+        "va": {
+          "n": 140,
+          "pct_disease": 78.6,
+          "threshold": 0.261,
+          "recall": 0.973,
+          "specificity": 0.133,
+          "roc_auc": 0.669
+        }
       }
     }
   }
