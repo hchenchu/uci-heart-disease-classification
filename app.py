@@ -31,8 +31,8 @@ section[data-testid="stSidebar"] .block-container {padding: 1.6rem 1.1rem;}
 .h2 {font-size: 1.05rem; font-weight: 600; color: %INK%; margin: 22px 0 8px 0;}
 .grid {display: grid; gap: 14px; margin: 4px 0 8px 0;}
 .g2 {grid-template-columns: repeat(2, 1fr);} .g3 {grid-template-columns: repeat(3, 1fr);}
-.g4 {grid-template-columns: repeat(4, 1fr);} .g5 {grid-template-columns: repeat(5, 1fr);}
-@media (max-width: 950px) {.g3, .g4, .g5 {grid-template-columns: repeat(2, 1fr);} }
+.g4 {grid-template-columns: repeat(4, 1fr);} .g5 {grid-template-columns: repeat(5, 1fr);} .g6 {grid-template-columns: repeat(6, 1fr);}
+@media (max-width: 950px) {.g3, .g4, .g5, .g6 {grid-template-columns: repeat(2, 1fr);} }
 @media (max-width: 600px) {.grid {grid-template-columns: 1fr;} }
 .card {background: #fff; border: 1px solid #E4EAF0; border-radius: 12px; padding: 18px 20px;}
 .card h4 {margin: 0 0 8px 0; font-size: .98rem; font-weight: 600; color: %INK%;}
@@ -288,18 +288,15 @@ def page_overview():
                "that the score is less reliable.")
 
     # ---- what we tested
-    show('<div class="h2">What we tested: real data only vs. adding synthetic rows</div>')
+    show('<div class="h2">Models compared (real patients only)</div>')
     res = pd.DataFrame([{"Model": r["model"].replace("_", " ").capitalize(),
-                         "Training": "Real only" if r["training"] == "real_only" else "With synthetic rows",
                          "PR-AUC": r["cv_pr_auc"]} for r in metrics["results"].values()])
-    bars = alt.Chart(res).mark_bar(cornerRadiusEnd=3).encode(
-        x=alt.X("Model:N", title=None, axis=alt.Axis(labelAngle=0)), xOffset="Training:N",
+    bars = alt.Chart(res).mark_bar(cornerRadiusEnd=3, color=TEAL).encode(
+        x=alt.X("Model:N", title=None, axis=alt.Axis(labelAngle=0)),
         y=alt.Y("PR-AUC:Q", scale=alt.Scale(domain=[0, 1]), title="Cross-validated PR-AUC"),
-        color=alt.Color("Training:N", scale=alt.Scale(range=[TEAL, "#94A3B8"]), title=None),
-        tooltip=["Model", "Training", "PR-AUC"]).properties(height=240)
+        tooltip=["Model", "PR-AUC"]).properties(height=240)
     st.altair_chart(polish(bars))
-    st.caption("Synthetic rows are resampled from real patients, so they add no new information. "
-               "Performance was the same either way, and results are reported on real patients only.")
+    st.caption("All models are trained and tested on real patients only. No synthetic rows are used.")
 
     # ---- safeguards
     show('<div class="h2">Built-in safeguards</div>')
@@ -393,8 +390,14 @@ def page_patient():
             if res["missing"]:
                 lines += "<p><b>Missing:</b> " + ", ".join(hc.LABELS[m] for m in res["missing"]) + ".</p>"
             lines += "".join(f"<p>{e}</p>" for e in res["errors"])
-            show(f'<div class="result stop"><h3>No score yet</h3>{lines}'
-                 '<p>The model needs every value and will not guess. Fill in or correct the fields above.</p></div>')
+            if res["awaiting_stress"] and not res["errors"]:
+                show(f'<div class="result stop"><h3>Awaiting stress test</h3>{lines}'
+                     '<p>The model needs the stress test results and will not estimate them. '
+                     'Enter them from the stress test report once available.</p></div>')
+            else:
+                show(f'<div class="result stop"><h3>No score yet</h3>{lines}'
+                     '<p>Only cholesterol and fasting blood sugar may be left blank. '
+                     'Fill in or correct the fields above.</p></div>')
         else:
             if res["flagged"]:
                 show('<div class="result flag"><h3>Flag for cardiac work-up</h3>'
@@ -486,14 +489,15 @@ def page_batch():
     n, n_sc = len(out), int((out["status"] == "Scored").sum())
     n_flag = int((out["decision"] == "Flag for work-up").sum())
     show('<div class="h2">2. Results</div>')
-    grid(5, [kpi("Rows", n), kpi("Scored", n_sc),
+    grid(6, [kpi("Rows", n), kpi("Scored", n_sc),
              kpi("Flagged", n_flag, f"{n_flag / max(n_sc, 1):.0%} of scored"),
+             kpi("Awaiting stress test", int((out["status"] == "Awaiting stress test").sum()), "not scored"),
              kpi("Incomplete", int((out["status"] == "Incomplete").sum()), "missing values"),
              kpi("Rejected", int((out["status"] == "Invalid entry").sum()), "impossible values")])
 
     f1, f2 = st.columns([3, 1])
-    shown = f1.multiselect("Show", ["Scored", "Incomplete", "Invalid entry"],
-                           default=["Scored", "Incomplete", "Invalid entry"])
+    statuses = ["Scored", "Awaiting stress test", "Incomplete", "Invalid entry"]
+    shown = f1.multiselect("Show", statuses, default=statuses)
     only_flag = f2.checkbox("Flagged only")
     view = out[out["status"].isin(shown)]
     if only_flag:
@@ -584,14 +588,15 @@ def page_model():
              kpi("Inputs", len(hc.FEATURES), "routine intake values")])
 
     show('<div class="h2">Models compared</div>')
-    rows = [{"Model": r["model"].replace("_", " "), "Trained on": r["training"].replace("_", " "),
+    rows = [{"Model": r["model"].replace("_", " "),
              "CV PR-AUC": r["cv_pr_auc"], "Recall": r["test"]["recall"], "Specificity": r["test"]["specificity"],
              "Precision": r["test"]["precision"], "ROC-AUC": r["test"]["roc_auc"],
              "In use": "Yes" if key == metrics["deployed"] else ""} for key, r in metrics["results"].items()]
     st.dataframe(pd.DataFrame(rows), hide_index=True)
-    st.caption("Recall, specificity, precision and ROC-AUC are from the held-out test set. The six options perform "
-               "about the same, and adding synthetic training rows made no real difference because they are "
-               "resampled from patients already in the data. The model in use was refit on all records.")
+    st.caption("Recall, specificity, precision and ROC-AUC are from the held-out test set of real patients. "
+               "The models perform about the same. Training uses real patients only: those missing a required "
+               "field (stress-test fields included) are excluded, and no synthetic rows are added. "
+               "The model in use was refit on all modeled records.")
 
     show('<div class="h2">Who is in the training data</div>')
     a, b = st.columns(2, gap="large")
